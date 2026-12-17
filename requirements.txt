@@ -1,0 +1,2 @@
+aiomqtt>=2.0,<3
+pyserial-asyncio-fast>=0.11

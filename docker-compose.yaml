@@ -1,0 +1,30 @@
+services:
+  local_infinitude:
+    # Build locally (docker compose build), or use a published image once you push one.
+    build: .
+    image: fsfirenze/local_infinitude:latest   # Docker image names must be lowercase
+    container_name: local_infinitude
+    restart: always
+    devices:
+      - /dev/ttyRS485:/dev/ttyRS485
+    environment:
+      - SERIAL_TTY=/dev/ttyRS485
+      # Seconds between reads of the thermostat tables 3B03 and 3B02 (min 0.25, 0 = passive only)
+      - POLL_THERMOSTAT=3
+      # Answer as a Carrier SAM. REQUIRED for writing setpoints/mode/fan/presets from Home Assistant.
+      - EMULATE_SAM=1
+      # --- MQTT / Home Assistant ---
+      - MQTT_BROKER=192.168.1.100:1883
+      - MQTT_USER=infinitude
+      - MQTT_PASS=infinitude
+      - MQTT_TOPIC=infinitude
+      - MQTT_INSTANCE_ID=infinitude
+      - MQTT_DEVICE_NAME=Infinitude
+      # --- Optional ---
+      # - ZONES=1,2                 # zones to expose (default 1)
+      # - POLL_EQUIPMENT=15         # seconds for a full indoor/outdoor unit read cycle
+      # - HOLD_MINUTES=60           # default length of the hold_until preset
+      # - SAM_UNKNOWN_READ=silent   # or "exception" (what Infinitude does)
+      # - LOGLEVEL=INFO
+      # --- Infinitude settings that are accepted and ignored (no web UI / cloud proxy here) ---
+      # APP_SECRET, PASS_REQS, MODE
