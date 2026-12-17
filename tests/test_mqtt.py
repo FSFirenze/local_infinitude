@@ -7,7 +7,7 @@ import os
 import shutil
 import socket
 import subprocess
-import tempfile
+import time
 
 import aiomqtt
 import pytest
@@ -22,25 +22,36 @@ pytestmark = pytest.mark.skipif(not os.path.exists(MOSQ), reason="mosquitto not 
 
 @contextlib.contextmanager
 def broker():
+    """Throw-away Mosquitto on a free port. No config file: distro AppArmor profiles can
+    refuse to read one from /tmp, and `-p` on 2.x defaults to anonymous, local-only access."""
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
-    with tempfile.TemporaryDirectory() as d:
-        conf = os.path.join(d, "m.conf")
-        open(conf, "w").write(f"listener {port} 127.0.0.1\nallow_anonymous true\n")
-        p = subprocess.Popen([MOSQ, "-c", conf], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            for _ in range(50):
-                try:
-                    socket.create_connection(("127.0.0.1", port), 0.1).close()
-                    break
-                except OSError:
-                    import time; time.sleep(0.1)
-            yield port
-        finally:
+    p = subprocess.Popen([MOSQ, "-p", str(port)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True)
+    try:
+        for _ in range(100):
+            if p.poll() is not None:
+                break
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.1).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
             p.terminate()
+        if p.poll() is not None:
+            raise RuntimeError(f"mosquitto did not start (exit {p.returncode}): {p.stdout.read()}")
+        yield port
+    finally:
+        if p.poll() is None:
+            p.terminate()
+        try:
             p.wait(5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+        p.stdout.close()
 
 
 def test_discovery_state_and_commands():
