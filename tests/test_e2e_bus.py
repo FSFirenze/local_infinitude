@@ -249,3 +249,46 @@ def test_two_stage_registers_are_not_polled_but_still_decoded_if_seen():
             assert 0x3E01 not in sim.reads and 0x3E02 not in sim.reads
             assert 0x061F in sim.reads
     run(go())
+
+
+def test_unadopted_zone_write_is_reported(caplog):
+    import logging
+    async def go():
+        sim = SimThermostat()
+        sim._adopt = lambda *a, **k: None                       # ACKs but never applies
+        async with stack(sim) as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/temp_low" in snap(ctl))
+            await ctl.set_temp_low(1, 66)
+            await wait_for(lambda: any("NOT adopted" in r.message for r in caplog.records), timeout=10)
+    with caplog.at_level(logging.WARNING):
+        run(go())
+    assert any("zone 1 heat" in r.message and "66" in r.message for r in caplog.records)
+
+
+def test_unadopted_mode_change_is_reported(caplog, monkeypatch):
+    import logging
+    from local_infinitude import controller
+    monkeypatch.setattr(controller, "MODE_PENDING_S", 0.6)
+    async def go():
+        sim = SimThermostat()
+        sim._adopt = lambda *a, **k: None
+        async with stack(sim) as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/mode" in snap(ctl))
+            await ctl.set_mode("cool")
+            await wait_for(lambda: any("system mode" in r.message and "NOT adopted" in r.message
+                                       for r in caplog.records), timeout=8)
+            assert snap(ctl)["zone/1/mode"] == "heat_cool"      # falls back to what the thermostat says
+    with caplog.at_level(logging.WARNING):
+        run(go())
+
+
+def test_write_debug_logging_shows_frames(caplog):
+    import logging
+    async def go():
+        async with stack() as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/temp_low" in snap(ctl))
+            await ctl.set_temp_low(1, 66)
+    with caplog.at_level(logging.DEBUG, logger="local_infinitude.bus"):
+        run(go())
+    assert any("TX write 20 3B03" in r.message for r in caplog.records)
+    assert any("write 3B03 result: ok" in r.message for r in caplog.records)

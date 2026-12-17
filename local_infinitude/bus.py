@@ -139,8 +139,12 @@ class Bus:
             await asyncio.sleep(0.003)
 
     async def _execute(self, req: _Req) -> Reply:
+        if req.kind == "write":
+            log.debug("TX write %02X %04X: %s", req.dst, req.reg, req.payload.hex(" "))
         rep = await self._execute_once(req)
         if req.kind == "write":
+            log.debug("write %04X result: %s%s", req.reg, rep.status,
+                      f" (exception code {rep.code})" if rep.code is not None else "")
             prev = self.write_log.get((req.dst, req.reg), {"count": 0})
             self.write_log[(req.dst, req.reg)] = {"t": time.monotonic(), "payload": req.payload,
                                                   "status": rep.status, "count": prev["count"] + 1}

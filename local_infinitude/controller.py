@@ -148,10 +148,17 @@ class Controller:
         """The mode nibble shows the *running direction* while stage > 0, so an AUTO
         system would flap heat_cool -> cool -> heat_cool. Trust it only when idle,
         when it says AUTO, or when we do not believe we are in AUTO (InfinitESP rule)."""
-        if now < self._mode_pending_until:
-            if nibble == self.sys_mode:
-                self._mode_pending_until = 0.0
-            return
+        if self._mode_pending_until:
+            if now < self._mode_pending_until:
+                if nibble == self.sys_mode:
+                    self._mode_pending_until = 0.0
+                return
+            self._mode_pending_until = 0.0
+            if nibble != self.sys_mode:
+                log.warning("system mode: wrote %s and the thermostat acknowledged it, but it reports "
+                            "%s (stage %d) after %.0fs: the change was NOT adopted",
+                            R.MODE_TO_HA.get(self.sys_mode, self.sys_mode),
+                            R.MODE_TO_HA.get(nibble, nibble), stage, MODE_PENDING_S)
         if stage == 0 or nibble == R.MODE_AUTO or self.sys_mode != R.MODE_AUTO:
             self.sys_mode = nibble
 
@@ -175,7 +182,13 @@ class Controller:
 
     def _resolve_pending(self, now: float) -> None:
         for (zone, field), (value, until) in list(self.pending.items()):
-            if now >= until or self._polled(zone, field) == value:
+            polled = self._polled(zone, field)
+            if polled != value and now >= until:
+                log.warning("zone %d %s: wrote %s and the thermostat acknowledged it, but it still "
+                            "reports %s after %.0fs: the change was NOT adopted (out of range, "
+                            "inside the heat/cool deadband, or not allowed in this mode?)",
+                            zone, field, value, polled, PENDING_S)
+            if now >= until or polled == value:
                 del self.pending[(zone, field)]
 
     def preset(self, zone: int) -> str | None:
