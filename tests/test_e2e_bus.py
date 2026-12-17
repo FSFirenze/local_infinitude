@@ -239,3 +239,13 @@ def test_reconnects_after_bus_loss():
             await ctl.set_temp_low(1, 69)
             await wait_for(lambda: sim.heat[0] == 69)
     run(go())
+
+
+def test_two_stage_registers_are_not_polled_but_still_decoded_if_seen():
+    async def go():
+        async with stack() as (sim, bus, ctl):
+            await wait_for(lambda: "odu_superheat_actual_f" in ctl.equip)
+            await asyncio.sleep(1.5)
+            assert 0x3E01 not in sim.reads and 0x3E02 not in sim.reads
+            assert 0x061F in sim.reads
+    run(go())

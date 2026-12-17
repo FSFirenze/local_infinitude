@@ -388,7 +388,7 @@ class Controller:
     def _equipment_targets(self) -> list[tuple[int, int]]:
         now = time.monotonic()
         targets = []
-        for addr, regs in ((self.idu_addr, R.IDU_REGS), (self.odu_addr, R.ODU_REGS)):
+        for addr, regs in ((self.idu_addr, R.IDU_REGS), (self.odu_addr, R.ODU_POLL_REGS)):
             if addr is not None:
                 targets += [(addr, r) for r in regs
                             if self._dropped.get((addr, r), (0, 0.0))[1] <= now]

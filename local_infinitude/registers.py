@@ -24,7 +24,10 @@ R_COMFORT0 = 0x400A     # zone 1 comfort rows; zone n is 0x400A + n - 1
 R_IDU_STATUS = 0x0306
 R_IDU_CONFIG = 0x0316
 IDU_REGS = (R_IDU_STATUS, R_IDU_CONFIG)
-ODU_REGS = (0x0302, 0x0303, 0x0604, 0x0608, 0x060E, 0x061F, 0x3E01, 0x3E02)
+ODU_REGS = (0x0302, 0x0303, 0x0604, 0x0608, 0x060E, 0x061F, 0x3E01, 0x3E02)   # decoded when seen
+# Actively polled: the two-stage-only registers 3E01/3E02 are left out (many units never answer);
+# they are still decoded if they are seen on the bus.
+ODU_POLL_REGS = tuple(r for r in ODU_REGS if r not in (0x3E01, 0x3E02))
 
 STATE_SIZE = 29
 ZONES_SIZE = 150
