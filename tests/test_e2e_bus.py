@@ -292,3 +292,33 @@ def test_write_debug_logging_shows_frames(caplog):
         run(go())
     assert any("TX write 20 3B03" in r.message for r in caplog.records)
     assert any("write 3B03 result: ok" in r.message for r in caplog.records)
+
+
+def test_sam_serves_the_commanded_mode_during_the_pending_window(monkeypatch):
+    """The thermostat may read 3B02 back from the SAM after a mode write: it must see the new mode,
+    even though our own polls keep returning the old one from a thermostat that has not adopted it."""
+    from local_infinitude import controller
+    monkeypatch.setattr(controller, "MODE_PENDING_S", 1.5)
+    async def go():
+        sim = SimThermostat()
+        sim._adopt = lambda *a, **k: None                       # never adopts
+        async with stack(sim) as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/mode" in snap(ctl))
+            assert ctl.sam.regs[0x3B02][22] & 0x0F == 2         # thermostat's AUTO
+            await ctl.set_mode("cool")
+            assert ctl.sam.regs[0x3B02][22] & 0x0F == 1         # served immediately
+            await asyncio.sleep(0.9)                            # several polls later, still in window
+            assert ctl.sam.regs[0x3B02][22] & 0x0F == 1
+            await wait_for(lambda: ctl.sam.regs[0x3B02][22] & 0x0F == 2, timeout=4)   # window over
+    run(go())
+
+
+def test_failed_mode_write_restores_state():
+    async def go():
+        async with stack(SimThermostat(drop_acks=99)) as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/mode" in snap(ctl))
+            with pytest.raises(CommandError):
+                await ctl.set_mode("cool")
+            assert snap(ctl)["zone/1/mode"] == "heat_cool"
+            assert ctl.sam.regs[0x3B02][22] & 0x0F == 2
+    run(go())

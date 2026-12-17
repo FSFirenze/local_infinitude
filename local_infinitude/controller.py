@@ -89,6 +89,16 @@ class Controller:
                 self._ingest_equipment(unit, reg, f.data, now)
         return self.sam.handle(f) if self.sam else None
 
+    def _state_for_sam(self, data: bytes, now: float) -> bytes:
+        """What we serve as 3B02 when the thermostat reads the SAM. While a mode change is
+        pending it must carry the commanded mode (the thermostat may read it back to adopt
+        the change, as InfinitESP does); our own polling must not overwrite it with the old one."""
+        if self._mode_pending_until and now < self._mode_pending_until and len(data) > 22:
+            patched = bytearray(data)
+            patched[22] = (self.sys_mode or 0) & 0x0F
+            return bytes(patched)
+        return bytes(data)
+
     def _unit_for(self, addr: int, reg: int) -> str | None:
         if reg in R.IDU_REGS and (addr == self.idu_addr or (self.idu_addr is None and addr >> 4 == 4)):
             if self.idu_addr is None:
@@ -119,7 +129,7 @@ class Controller:
                 return
             self.regs[(T, reg)] = (bytes(data), now)
             if self.sam:
-                self.sam.mirror(reg, data)
+                self.sam.mirror(reg, self._state_for_sam(data, now))
             if "metric" in p:
                 self.metric = p["metric"]
             self.sysstate.update(p)
@@ -334,11 +344,21 @@ class Controller:
         async with self._cmd_lock:
             state = await self._fresh(R.R_STATE, 3.0, R.STATE_SIZE)
             zones = await self._fresh(R.R_ZONES, 3.0, R.ZONES_SIZE)
-            for payload in R.build_mode_writes(state, zones, nibble):
+            payloads = R.build_mode_writes(state, zones, nibble)
+            previous_mode = self.sys_mode
+            if self.sam:                      # serve the new mode before the thermostat can ask
+                mirrored = bytearray(state)
+                mirrored[22] = nibble & 0x0F
+                self.sam.mirror(R.R_STATE, bytes(mirrored))
+            self.sys_mode = nibble
+            self._mode_pending_until = time.monotonic() + MODE_PENDING_S
+            for payload in payloads:
                 rep = await self.bus.write(T, payload)
                 if not rep.ok:
+                    self.sys_mode, self._mode_pending_until = previous_mode, 0.0
+                    if self.sam:
+                        self.sam.mirror(R.R_STATE, state)
                     raise CommandError(f"mode write not acknowledged ({rep.status})")
-            self.sys_mode = nibble
             self._mode_pending_until = time.monotonic() + MODE_PENDING_S
             self._burst()
             self._touch()

@@ -68,8 +68,11 @@ class SamEmulator:
                     return self._reply(f, EXCEPTION, bytes([0, reg >> 8, reg & 0xFF, 0x04]))
                 return None
             self.reads_served += 1
+            log.debug("SAM served read %04X to %02X (%d bytes)%s", reg, f.src, len(data),
+                      f" mode nibble {data[22] & 0x0F}" if reg == R.R_STATE and len(data) > 22 else "")
             return self._reply(f, REPLY, bytes([0, reg >> 8, reg & 0xFF]) + data)
         if f.func == WRITE:
+            log.debug("SAM received write %04X from %02X: %s", reg, f.src, f.payload[:12].hex(" "))
             if len(f.payload) > 3:
                 self.mirror(reg, f.payload[3:])
             self.writes_acked += 1
