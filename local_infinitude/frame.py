@@ -123,5 +123,5 @@ class FrameExtractor:
         if keep_from is not None:
             del buf[:keep_from]
         else:
-            del buf[:max(0, n - (MIN_FRAME - 1))]
+            del buf[:i]                  # everything before i is consumed or rejected
         return out

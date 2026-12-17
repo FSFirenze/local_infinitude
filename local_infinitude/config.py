@@ -61,6 +61,8 @@ class Config:
     mqtt_topic: str = "local_infinitude"
     mqtt_instance_id: str = "local_infinitude"
     mqtt_device_name: str = "Local Infinitude"
+    debug_screen: bool = False       # live single-page register/write view on the terminal
+    debug_screen_interval: float = 1.0
     loglevel: str = "INFO"
     _ignored: list[str] = field(default_factory=list, repr=False)
 
@@ -87,6 +89,8 @@ class Config:
             poll_equipment=_float(g("POLL_EQUIPMENT"), 15.0),
             probe_delay=_float(g("EQUIPMENT_PROBE_DELAY"), 20.0),
             emulate_sam=_bool(g("EMULATE_SAM")),
+            debug_screen=_bool(g("DEBUG_SCREEN")),
+            debug_screen_interval=max(0.2, _float(g("DEBUG_SCREEN_INTERVAL"), 1.0)),
             hold_minutes=_int(g("HOLD_MINUTES"), 60),
             sam_address=_int(g("SAM_ADDRESS"), 0x92),
             fake_sam_address=_int(g("FAKE_SAM_ADDRESS"), 0x93),

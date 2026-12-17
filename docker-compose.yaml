@@ -5,6 +5,10 @@ services:
     image: fsfirenze/local_infinitude:latest   # Docker image names must be lowercase
     container_name: local_infinitude
     restart: always
+    # For the live debug screen (DEBUG_SCREEN=1 below) uncomment these two lines, then use
+    #   docker attach --sig-proxy=false local_infinitude      (detach with Ctrl-p Ctrl-q)
+    # tty: true
+    # stdin_open: true
     devices:
       - /dev/ttyRS485:/dev/ttyRS485
     environment:
@@ -26,5 +30,7 @@ services:
       # - HOLD_MINUTES=60           # default length of the hold_until preset
       # - SAM_UNKNOWN_READ=silent   # or "exception" (what Infinitude does)
       # - LOGLEVEL=INFO
+      # - DEBUG_SCREEN=1           # live one-page register / last-write view (needs tty: true)
+      # - DEBUG_SCREEN_INTERVAL=1  # redraw period in seconds
       # --- Infinitude settings that are accepted and ignored (no web UI / cloud proxy here) ---
       # APP_SECRET, PASS_REQS, MODE

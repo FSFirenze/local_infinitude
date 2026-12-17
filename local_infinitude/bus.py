@@ -15,6 +15,7 @@ import asyncio
 import collections
 import itertools
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -60,6 +61,8 @@ class Bus:
         self.connected = False
         self.last_rx = 0.0
         self.stats = collections.Counter()
+        # last write we put on the bus, per (dst, register): for the debug screen
+        self.write_log: dict[tuple[int, int], dict] = {}
         self._extractor = FrameExtractor()
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
@@ -136,6 +139,14 @@ class Bus:
             await asyncio.sleep(0.003)
 
     async def _execute(self, req: _Req) -> Reply:
+        rep = await self._execute_once(req)
+        if req.kind == "write":
+            prev = self.write_log.get((req.dst, req.reg), {"count": 0})
+            self.write_log[(req.dst, req.reg)] = {"t": time.monotonic(), "payload": req.payload,
+                                                  "status": rep.status, "count": prev["count"] + 1}
+        return rep
+
+    async def _execute_once(self, req: _Req) -> Reply:
         for attempt in range(req.attempts):
             err = await self._wait_ready(req)
             if err:

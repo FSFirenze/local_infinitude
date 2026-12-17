@@ -77,9 +77,22 @@ compressor running → *cooling/heating* by mode; otherwise blower only → *fan
 | `BUS_IDLE_MS` / `READ_TIMEOUT_MS` / `ACK_TIMEOUT_MS` / `WRITE_ATTEMPTS` | 50 / 400 / 1000 / 3 | bus timing |
 | `EQUIPMENT_PROBE_DELAY` | 20 | seconds of passive listening before probing for the units |
 | `LOGLEVEL` | `INFO` | `DEBUG` shows frames |
+| `DEBUG_SCREEN` | `0` | `1` = live one-page terminal view, see below |
+| `DEBUG_SCREEN_INTERVAL` | `1` | seconds between redraws (min 0.2) |
 
 `APP_SECRET`, `PASS_REQS`, `MODE`, `SCAN_THERMOSTAT` and `EMULATE_ZC` from Infinitude are accepted and
 ignored (logged once): there is no web interface or cloud proxy to configure.
+
+## Debug screen
+
+`DEBUG_SCREEN=1` replaces the log output with a single page that is redrawn in place (no scrolling):
+every thermostat/indoor/outdoor value with its **source register, byte offsets, current value and seconds
+since it was last read**, the **last write per register** (age, ACK status, decoded value, how many were
+sent), bus counters (rx/tx, timeouts, CRC errors), and the last few log lines.
+
+It needs a terminal. In Docker, set `tty: true` and `stdin_open: true` in the compose file, then
+`docker attach --sig-proxy=false local_infinitude` (detach with Ctrl-p Ctrl-q). Without a terminal
+the option is ignored with a warning and normal logging continues. The page works with or without MQTT.
 
 ## Why it is fast
 

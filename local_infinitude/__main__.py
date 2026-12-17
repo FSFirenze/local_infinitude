@@ -12,6 +12,8 @@ from .bus import Bus
 from .config import Config
 from .controller import Controller
 from .ha import Publisher
+from .screen import RingHandler
+from .screen import run as run_screen
 
 log = logging.getLogger("local_infinitude")
 
@@ -31,8 +33,17 @@ async def _log_changes(ctl: Controller) -> None:
 
 async def amain() -> None:
     cfg = Config.from_env()
-    logging.basicConfig(level=getattr(logging, cfg.loglevel, logging.INFO),
-                        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    level = getattr(logging, cfg.loglevel, logging.INFO)
+    ring: RingHandler | None = None
+    use_screen = cfg.debug_screen and sys.stdout.isatty()
+    if use_screen:
+        ring = RingHandler()                     # log lines go onto the screen, not the terminal
+        logging.basicConfig(level=level, handlers=[ring])
+    else:
+        logging.basicConfig(level=level, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    if cfg.debug_screen and not use_screen:
+        log.warning("DEBUG_SCREEN needs a terminal: set `tty: true` in the compose file and use "
+                    "`docker attach`; continuing with normal logging")
     log.info("local_infinitude %s (derivative of Infinitude and InfinitESP, MIT)", __version__)
     if cfg._ignored:
         log.info("ignoring Infinitude-only settings: %s", ", ".join(cfg._ignored))
@@ -50,9 +61,14 @@ async def amain() -> None:
              asyncio.create_task(ctl.poll_loop(), name="poll")]
     if cfg.mqtt_broker:
         tasks.append(asyncio.create_task(Publisher(cfg, ctl).run(), name="mqtt"))
-    else:
+    elif not use_screen:
         log.warning("MQTT_BROKER not set: running without Home Assistant, logging values only")
         tasks.append(asyncio.create_task(_log_changes(ctl), name="log"))
+    else:
+        log.warning("MQTT_BROKER not set: running without Home Assistant")
+
+    if use_screen:
+        tasks.append(asyncio.create_task(run_screen(ctl, bus, ring), name="screen"))
 
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()

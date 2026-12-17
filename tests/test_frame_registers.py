@@ -152,3 +152,14 @@ def test_parse_state_and_zones():
     assert z["heat"][0] == 68 and z["cool"][0] == 76 and z["names"][0] == "Zone 1"
     assert R.parse_state(g["BASE02"], from_write=True).get("metric") is None
     assert R.parse_state(b"short") is None and R.parse_zones(b"short") is None
+
+
+def test_back_to_back_chunks_do_not_count_false_crc_errors():
+    """The tail of an already-parsed frame must not be glued onto the next chunk: it used to
+    look like a header and produce phantom CRC errors (seen on the simulated bus)."""
+    a = build_frame(0x93, 0x52, 0x15, bytes([0, 0x3E, 0x01, 0x04]))   # tail ...00 00 15 00 3e 01 04 01 cd
+    b = build_frame(0x93, 0x52, 0x15, bytes([0, 0x3E, 0x02, 0x04]))
+    c = build_frame(0x93, 0x20, 0x06, bytes([0, 0x3B, 0x03]) + bytes(150))
+    ex = FrameExtractor()
+    got = [f for fr in (a, b, a, c, b) for f in ex.feed(fr)]
+    assert len(got) == 5 and ex.crc_errors == 0
