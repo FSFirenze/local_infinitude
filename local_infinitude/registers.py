@@ -158,6 +158,8 @@ def apply_zone_changes(base: bytes, zone: int, *, heat: int | None = None,
             data[11] &= ~bit & 0xFF
             flags |= CHG_HOLD | CHG_TIMER
         struct.pack_into(">H", data, 38 + 2 * idx, dur)
+        # The timed-hold bitmask is owned by the thermostat; echoing its own
+        # "timed active" bit back with 0 minutes is contradictory. Send it clear.
         data[37] &= ~bit & 0xFF
     return data, flags
 

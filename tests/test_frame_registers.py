@@ -163,3 +163,13 @@ def test_back_to_back_chunks_do_not_count_false_crc_errors():
     ex = FrameExtractor()
     got = [f for fr in (a, b, a, c, b) for f in ex.feed(fr)]
     assert len(got) == 5 and ex.crc_errors == 0
+
+
+def test_hold_and_mode_writes_do_not_echo_timed_hold_bit():
+    from local_infinitude import registers as R
+    base = bytearray(R.ZONES_SIZE); base[37] = 1; base[38:40] = (1, 0xA6)
+    for hold in ("cancel", "permanent"):
+        payload, _ = R.build_zone_write(bytes(base), 1, hold=hold)
+        assert payload[3 + 37] == 0
+    z = R.build_mode_writes(bytes(R.STATE_SIZE), bytes(base), R.MODE_AUTO)[0]
+    assert z[3 + 37] == 0

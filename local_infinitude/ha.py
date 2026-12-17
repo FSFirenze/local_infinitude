@@ -206,7 +206,13 @@ class Publisher:
             await asyncio.sleep(0.02)                    # coalesce a burst of frames
             if ctl.unit != self._disc_unit:
                 await self._publish_discovery(client)
-            for suffix, payload in ctl.snapshot().items():
+            snap = ctl.snapshot()
+            if any(self.last.get(k) != v for k, v in snap.items() if k.endswith("/mode")):
+                # HA drops its setpoints on a mode switch and does not re-read retained
+                # topics: resend them even though their values did not change.
+                for k in [k for k in self.last if k.rsplit("/", 1)[-1] in ("temp", "temp_low", "temp_high")]:
+                    del self.last[k]
+            for suffix, payload in snap.items():
                 if self.last.get(suffix) != payload:
                     await client.publish(f"{self.base}/{suffix}", payload, retain=True)
                     self.last[suffix] = payload
