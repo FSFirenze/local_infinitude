@@ -158,6 +158,7 @@ def apply_zone_changes(base: bytes, zone: int, *, heat: int | None = None,
             data[11] &= ~bit & 0xFF
             flags |= CHG_HOLD | CHG_TIMER
         struct.pack_into(">H", data, 38 + 2 * idx, dur)
+        data[37] &= ~bit & 0xFF
     return data, flags
 
 
@@ -189,6 +190,7 @@ def build_mode_writes(state_base: bytes, zones_base: bytes, mode: int) -> list[b
     z = bytearray(zones_base[:ZONES_SIZE])
     z[0], z[1], z[2] = 0, 0, CHG_MODE
     z[38:54] = bytes(16)
+    z[37] = 0
     s = bytearray(state_base[:STATE_SIZE])
     s[22] = mode & 0x0F          # stage nibble cleared: "mode change, system idle"
     s[0], s[1], s[2] = 0, 0, CHG_MODE
