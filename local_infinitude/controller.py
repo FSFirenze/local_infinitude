@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 
 PENDING_S = 6.0          # how long a commanded value is shown before the bus must confirm it
 MODE_PENDING_S = 8.0
+MODE_RESEND_S = 4.0      # InfinitESP re-sends a write after 4 s; we do so only if the mode was not adopted
 BURST_S = 8.0            # fast read-back window after a command
 BURST_INTERVAL = 0.5
 SLOW_POLL_S = 31.0       # comfort rows (preset detection / activity writes)
@@ -65,6 +66,8 @@ class Controller:
         self.changed = asyncio.Event()
         self._burst_until = 0.0
         self._cmd_lock = asyncio.Lock()
+        self._mode_seq = 0
+        self._tasks: set[asyncio.Task] = set()
         self._dropped: dict[tuple[int, int], tuple[int, float]] = {}
         bus.on_frame = self.on_frame
 
@@ -93,7 +96,8 @@ class Controller:
         """What we serve as 3B02 when the thermostat reads the SAM. While a mode change is
         pending it must carry the commanded mode (the thermostat may read it back to adopt
         the change, as InfinitESP does); our own polling must not overwrite it with the old one."""
-        if self._mode_pending_until and now < self._mode_pending_until and len(data) > 22:
+        if (self.cfg.sam_mirror_mode and self._mode_pending_until
+                and now < self._mode_pending_until and len(data) > 22):
             patched = bytearray(data)
             patched[22] = (self.sys_mode or 0) & 0x0F
             return bytes(patched)
@@ -346,23 +350,48 @@ class Controller:
             zones = await self._fresh(R.R_ZONES, 3.0, R.ZONES_SIZE)
             payloads = R.build_mode_writes(state, zones, nibble)
             previous_mode = self.sys_mode
-            if self.sam:                      # serve the new mode before the thermostat can ask
+            if self.sam and self.cfg.sam_mirror_mode:   # serve the new mode before the thermostat asks
                 mirrored = bytearray(state)
                 mirrored[22] = nibble & 0x0F
                 self.sam.mirror(R.R_STATE, bytes(mirrored))
             self.sys_mode = nibble
-            self._mode_pending_until = time.monotonic() + MODE_PENDING_S
+            window = MODE_PENDING_S + self.cfg.mode_resend * MODE_RESEND_S
+            self._mode_pending_until = time.monotonic() + window
             for payload in payloads:
                 rep = await self.bus.write(T, payload)
                 if not rep.ok:
                     self.sys_mode, self._mode_pending_until = previous_mode, 0.0
-                    if self.sam:
+                    if self.sam and self.cfg.sam_mirror_mode:
                         self.sam.mirror(R.R_STATE, state)
                     raise CommandError(f"mode write not acknowledged ({rep.status})")
-            self._mode_pending_until = time.monotonic() + MODE_PENDING_S
+            self._mode_pending_until = time.monotonic() + window
+            self._mode_seq += 1
+            if self.cfg.mode_resend:
+                task = asyncio.get_running_loop().create_task(
+                    self._mode_resend(self._mode_seq, ha_mode, payloads))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
             self._burst()
             self._touch()
         log.info("system mode write ok: %s", ha_mode)
+
+    async def _mode_resend(self, seq: int, ha_mode: str, payloads: list[bytes]) -> None:
+        """The thermostat ACKs a mode write whether or not it adopts it. If it has not adopted
+        it a few seconds later, send the same pair again (as InfinitESP does)."""
+        for n in range(1, self.cfg.mode_resend + 1):
+            await asyncio.sleep(MODE_RESEND_S)
+            if seq != self._mode_seq or not self._mode_pending_until:
+                return                                  # superseded, or the thermostat adopted it
+            async with self._cmd_lock:
+                if seq != self._mode_seq or not self._mode_pending_until:
+                    return
+                log.info("system mode %s not adopted yet: sending the write again (%d/%d)",
+                         ha_mode, n, self.cfg.mode_resend)
+                for payload in payloads:
+                    rep = await self.bus.write(T, payload)
+                    if not rep.ok:
+                        log.warning("mode re-send not acknowledged (%s)", rep.status)
+                        return
 
     async def set_fan(self, zone: int, ha_fan: str) -> None:
         fan = R.HA_TO_FAN.get(ha_fan)
@@ -376,6 +405,17 @@ class Controller:
 
     async def set_temp_low(self, zone: int, value: float) -> None:
         await self._write_zone(zone, heat=self._clamp(value))
+
+    async def set_setpoints(self, zone: int, low: float | None = None, high: float | None = None) -> None:
+        """Low and/or high in ONE bus write. Home Assistant sends both in heat_cool; two writes
+        2 ms apart made the thermostat drop the first (seen on hardware)."""
+        changes: dict[str, Any] = {}
+        if low is not None:
+            changes["heat"] = self._clamp(low)
+        if high is not None:
+            changes["cool"] = self._clamp(high)
+        if changes:
+            await self._write_zone(zone, **changes)
 
     async def set_temp_high(self, zone: int, value: float) -> None:
         await self._write_zone(zone, cool=self._clamp(value))

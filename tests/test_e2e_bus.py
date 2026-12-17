@@ -269,6 +269,7 @@ def test_unadopted_mode_change_is_reported(caplog, monkeypatch):
     import logging
     from local_infinitude import controller
     monkeypatch.setattr(controller, "MODE_PENDING_S", 0.6)
+    monkeypatch.setattr(controller, "MODE_RESEND_S", 0.2)
     async def go():
         sim = SimThermostat()
         sim._adopt = lambda *a, **k: None
@@ -299,6 +300,7 @@ def test_sam_serves_the_commanded_mode_during_the_pending_window(monkeypatch):
     even though our own polls keep returning the old one from a thermostat that has not adopted it."""
     from local_infinitude import controller
     monkeypatch.setattr(controller, "MODE_PENDING_S", 1.5)
+    monkeypatch.setattr(controller, "MODE_RESEND_S", 0.2)
     async def go():
         sim = SimThermostat()
         sim._adopt = lambda *a, **k: None                       # never adopts
@@ -321,4 +323,111 @@ def test_failed_mode_write_restores_state():
                 await ctl.set_mode("cool")
             assert snap(ctl)["zone/1/mode"] == "heat_cool"
             assert ctl.sam.regs[0x3B02][22] & 0x0F == 2
+    run(go())
+
+
+def test_sam_mirror_mode_can_be_switched_off(monkeypatch):
+    from local_infinitude import controller
+    monkeypatch.setattr(controller, "MODE_PENDING_S", 1.5)
+    monkeypatch.setattr(controller, "MODE_RESEND_S", 0.2)
+    async def go():
+        sim = SimThermostat()
+        sim._adopt = lambda *a, **k: None
+        async with stack(sim, sam_mirror_mode=False) as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/mode" in snap(ctl))
+            await ctl.set_mode("cool")
+            await asyncio.sleep(0.6)
+            assert ctl.sam.regs[0x3B02][22] & 0x0F == 2         # old behaviour: thermostat's value
+    run(go())
+
+
+def test_frame_sniffer_logs_writes_and_changes_only(caplog):
+    import logging
+    async def go():
+        async with stack(log_frames=True) as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/mode" in snap(ctl))
+            await asyncio.sleep(1.0)
+            await ctl.set_mode("cool")
+            await asyncio.sleep(0.5)
+    with caplog.at_level(logging.INFO, logger="local_infinitude.bus"):
+        run(go())
+    lines = [r.message for r in caplog.records if r.message.startswith("FRAME")]
+    assert any("WRITE 3B02" in l and "sent by us" in l for l in lines)   # our own mode write
+    repeated = [l for l in lines if "REPLY 3B03" in l]
+    assert 1 <= len(repeated) <= 3                        # not one per poll
+
+
+def test_unadopted_mode_write_is_resent_and_adopted_the_second_time(monkeypatch):
+    """Some firmware ACKs the first mode write and only applies a repeat; InfinitESP re-sends."""
+    from local_infinitude import controller
+    monkeypatch.setattr(controller, "MODE_RESEND_S", 0.4)
+    async def go():
+        sim = SimThermostat()
+        orig = sim._adopt
+        seen = {"n": 0}
+        def adopt(reg, payload):
+            if reg == 0x3B02 and payload[5] & 0x10:
+                seen["n"] += 1
+                if seen["n"] < 2:
+                    return                              # ignore the first one
+            orig(reg, payload)
+        sim._adopt = adopt
+        async with stack(sim) as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/mode" in snap(ctl))
+            await ctl.set_mode("cool")
+            await wait_for(lambda: sim.mode == 1, timeout=5)
+            assert seen["n"] == 2
+            await asyncio.sleep(1.0)
+            assert snap(ctl)["zone/1/mode"] == "cool"
+            assert [r for r, f, _ in sim.writes if r == 0x3B02] == [0x3B02, 0x3B02]   # no third send
+    run(go())
+
+
+def test_no_resend_when_the_first_write_is_adopted(monkeypatch):
+    from local_infinitude import controller
+    monkeypatch.setattr(controller, "MODE_RESEND_S", 0.3)
+    async def go():
+        async with stack() as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/mode" in snap(ctl))
+            await ctl.set_mode("cool")
+            await asyncio.sleep(1.2)
+            assert len([1 for r, f, _ in sim.writes if r == 0x3B02]) == 1
+    run(go())
+
+
+def test_resend_can_be_disabled(monkeypatch):
+    from local_infinitude import controller
+    monkeypatch.setattr(controller, "MODE_RESEND_S", 0.2)
+    async def go():
+        sim = SimThermostat()
+        sim._adopt = lambda *a, **k: None
+        async with stack(sim, mode_resend=0) as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/mode" in snap(ctl))
+            await ctl.set_mode("off")
+            await asyncio.sleep(1.0)
+            assert len([1 for r, f, _ in sim.writes if r == 0x3B02]) == 1
+    run(go())
+
+
+def test_sniffer_logs_the_thermostats_reads_of_the_sam(caplog):
+    import logging
+    async def go():
+        async with stack(SimThermostat(chatter=0.1), log_frames=True) as (sim, bus, ctl):
+            await asyncio.sleep(0.6)
+    with caplog.at_level(logging.INFO, logger="local_infinitude.bus"):
+        run(go())
+    lines = [r.message for r in caplog.records if r.message.startswith("FRAME")]
+    assert any("20->92 READ  0104" in l for l in lines)
+    assert not any(" READ  " in l and "->40" in l for l in lines)       # no polling noise
+
+
+def test_set_setpoints_is_one_bus_write():
+    async def go():
+        async with stack() as (sim, bus, ctl):
+            await wait_for(lambda: "zone/1/temp_low" in snap(ctl))
+            await ctl.set_setpoints(1, low=66, high=79)
+            assert [(r, f) for r, f, _ in sim.writes] == [(0x3B03, 0x0C)]
+            await wait_for(lambda: sim.heat[0] == 66 and sim.cool[0] == 79)
+            await ctl.set_setpoints(1, low=65)
+            assert sim.writes[-1][1] == 0x04
     run(go())

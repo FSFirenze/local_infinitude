@@ -76,7 +76,10 @@ compressor running → *cooling/heating* by mode; otherwise blower only → *fan
 | `SAM_UNKNOWN_READ` | `silent` | reply to unknown SAM register reads: `silent` (InfinitESP) or `exception` (Infinitude) |
 | `BUS_IDLE_MS` / `READ_TIMEOUT_MS` / `ACK_TIMEOUT_MS` / `WRITE_ATTEMPTS` | 50 / 400 / 1000 / 3 | bus timing |
 | `EQUIPMENT_PROBE_DELAY` | 20 | seconds of passive listening before probing for the units |
-| `LOGLEVEL` | `INFO` | `DEBUG` shows frames |
+| `LOGLEVEL` | `INFO` | `DEBUG` also logs written frames and what the SAM is asked |
+| `LOG_FRAMES` | `0` | `1` = bus sniffer: logs every write, exception, and *changed* register content, plus reads of our SAM |
+| `SETPOINT_COALESCE_MS` | `100` | HA sends low and high setpoints a few ms apart; they are merged into one bus write (`0` = off) |
+| `MODE_RESEND` | `2` | re-send a mode write up to N times (every 4 s) if the thermostat has not adopted it; `0` = off |
 | `DEBUG_SCREEN` | `0` | `1` = live one-page terminal view, see below |
 | `DEBUG_SCREEN_INTERVAL` | `1` | seconds between redraws (min 0.2) |
 

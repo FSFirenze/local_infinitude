@@ -63,6 +63,7 @@ class Bus:
         self.stats = collections.Counter()
         # last write we put on the bus, per (dst, register): for the debug screen
         self.write_log: dict[tuple[int, int], dict] = {}
+        self._sniffed: dict[tuple, bytes] = {}      # LOG_FRAMES: last contents seen per register
         self._extractor = FrameExtractor()
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
@@ -140,6 +141,9 @@ class Bus:
 
     async def _execute(self, req: _Req) -> Reply:
         if req.kind == "write":
+            if self.cfg.log_frames:
+                log.info("FRAME %02X->%02X WRITE %04X len=%d %s  (sent by us)", req.src, req.dst, req.reg,
+                         len(req.payload), req.payload[:43].hex(" ") + (" ..." if len(req.payload) > 43 else ""))
             log.debug("TX write %02X %04X: %s", req.dst, req.reg, req.payload.hex(" "))
         rep = await self._execute_once(req)
         if req.kind == "write":
@@ -190,11 +194,29 @@ class Bus:
             return Reply("ok")
         return None
 
+    def _sniff(self, f: Frame) -> None:
+        """LOG_FRAMES=1: print every write, exception and *changed* register content seen on the
+        bus (so a mode change made at the thermostat's own screen shows up, without the polling noise)."""
+        name = {READ: "READ ", REPLY: "REPLY", WRITE: "WRITE", EXCEPTION: "EXCPT"}.get(f.func, f"F{f.func:02X}")
+        reg = f"{f.reg:04X}" if f.reg is not None else "----"
+        key = (f.src, f.dst, f.func, f.reg)
+        body = bytes(f.payload)
+        if f.func == READ:
+            if f.dst not in self._own:           # polling of other devices is just noise
+                return
+        elif f.func != WRITE and self._sniffed.get(key) == body:
+            return
+        self._sniffed[key] = body
+        shown = body[:3 + 40].hex(" ") + (" ..." if len(body) > 43 else "")
+        log.info("FRAME %02X->%02X %s %s len=%d %s", f.src, f.dst, name, reg, len(body), shown)
+
     def _dispatch(self, f: Frame, now: float) -> None:
         if f.raw in self._recent_tx:                    # our own bytes echoed back by the adapter
             self._recent_tx.remove(f.raw)
             self.stats["echo"] += 1
             return
+        if self.cfg.log_frames:
+            self._sniff(f)
         if f.src in self._own:
             if not self._conflict_warned:
                 self._conflict_warned = True

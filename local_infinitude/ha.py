@@ -148,6 +148,39 @@ async def handle_command(ctl: Controller, zone: int, name: str, payload: str) ->
         ctl.changed.set()          # republish the true state so the UI snaps back
 
 
+class SetpointCoalescer:
+    """HA publishes temp_low/set and temp_high/set a few ms apart. Collect them for a moment and
+    send one write, so the thermostat does not see two overlapping zone writes."""
+
+    def __init__(self, ctl: Controller, delay_ms: int) -> None:
+        self.ctl, self.delay = ctl, delay_ms / 1000.0
+        self._buf: dict[int, dict[str, float]] = {}
+        self._tasks: dict[int, asyncio.Task] = {}
+
+    def submit(self, zone: int, name: str, payload: str) -> None:
+        if self.delay <= 0:
+            asyncio.get_running_loop().create_task(handle_command(self.ctl, zone, name, payload))
+            return
+        try:
+            value = float(payload)
+        except ValueError:
+            log.warning("command zone %d %s=%r ignored: not a number", zone, name, payload)
+            return
+        self._buf.setdefault(zone, {})[name] = value
+        if zone not in self._tasks:
+            self._tasks[zone] = asyncio.get_running_loop().create_task(self._flush(zone))
+
+    async def _flush(self, zone: int) -> None:
+        await asyncio.sleep(self.delay)
+        items = self._buf.pop(zone, {})
+        self._tasks.pop(zone, None)
+        try:
+            await self.ctl.set_setpoints(zone, low=items.get("temp_low"), high=items.get("temp_high"))
+        except CommandError as exc:
+            log.warning("setpoint command zone %d %s failed: %s", zone, items, exc)
+            self.ctl.changed.set()
+
+
 class Publisher:
     def __init__(self, cfg: Config, ctl: Controller) -> None:
         self.cfg, self.ctl = cfg, ctl
@@ -155,6 +188,7 @@ class Publisher:
         self.last: dict[str, str] = {}
         self._disc_unit: str | None = None
         self._online: bool | None = None
+        self._coalescer = SetpointCoalescer(ctl, cfg.setpoint_coalesce_ms)
 
     async def _publish_discovery(self, client: aiomqtt.Client) -> None:
         for topic, payload in discovery_messages(self.cfg, self.ctl):
@@ -189,8 +223,11 @@ class Publisher:
                 continue
             payload = message.payload.decode(errors="replace").strip() \
                 if isinstance(message.payload, (bytes, bytearray)) else str(message.payload)
-            asyncio.get_running_loop().create_task(
-                handle_command(self.ctl, int(m.group(1)), m.group(2), payload))
+            zone, name = int(m.group(1)), m.group(2)
+            if name in ("temp_low", "temp_high"):
+                self._coalescer.submit(zone, name, payload)
+            else:
+                asyncio.get_running_loop().create_task(handle_command(self.ctl, zone, name, payload))
 
     async def run(self) -> None:
         cfg = self.cfg

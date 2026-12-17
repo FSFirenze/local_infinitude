@@ -40,6 +40,9 @@ class Config:
     zones: tuple[int, ...] = (1,)
     poll_thermostat: float = 3.0     # seconds between 3B02/3B03 reads; 0 = passive only
     poll_equipment: float = 15.0     # seconds for a full IDU/ODU read cycle; 0 = passive only
+    sam_mirror_mode: bool = True     # serve the commanded mode from the SAM during a mode change
+    mode_resend: int = 2             # re-send an unadopted mode write this many times (every 4 s)
+    setpoint_coalesce_ms: int = 100  # merge a low+high pair from HA into one bus write (0 = off)
     probe_delay: float = 20.0        # seconds of passive listening before probing for IDU/ODU
     emulate_sam: bool = False        # answer as a SAM and allow writes to the thermostat
     hold_minutes: int = 60           # default length of the hold_until preset
@@ -63,6 +66,7 @@ class Config:
     mqtt_device_name: str = "Local Infinitude"
     debug_screen: bool = False       # live single-page register/write view on the terminal
     debug_screen_interval: float = 1.0
+    log_frames: bool = False         # bus sniffer: log writes and changed register contents
     loglevel: str = "INFO"
     _ignored: list[str] = field(default_factory=list, repr=False)
 
@@ -87,6 +91,9 @@ class Config:
             zones=zones,
             poll_thermostat=_float(g("POLL_THERMOSTAT"), 3.0),
             poll_equipment=_float(g("POLL_EQUIPMENT"), 15.0),
+            sam_mirror_mode=_bool(g("SAM_MIRROR_MODE"), True),
+            mode_resend=max(0, min(5, _int(g("MODE_RESEND"), 2))),
+            setpoint_coalesce_ms=max(0, min(1000, _int(g("SETPOINT_COALESCE_MS"), 100))),
             probe_delay=_float(g("EQUIPMENT_PROBE_DELAY"), 20.0),
             emulate_sam=_bool(g("EMULATE_SAM")),
             debug_screen=_bool(g("DEBUG_SCREEN")),
@@ -108,6 +115,7 @@ class Config:
             mqtt_topic=(g("MQTT_TOPIC") or "local_infinitude").strip("/"),
             mqtt_instance_id=g("MQTT_INSTANCE_ID") or "local_infinitude",
             mqtt_device_name=g("MQTT_DEVICE_NAME") or "Local Infinitude",
+            log_frames=_bool(g("LOG_FRAMES")),
             loglevel=(g("LOGLEVEL") or "INFO").upper(),
         )
         if cfg.sam_unknown_read not in ("silent", "exception"):

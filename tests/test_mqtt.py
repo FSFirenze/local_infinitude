@@ -124,3 +124,27 @@ def test_last_will_marks_offline_when_bridge_dies():
 
     with broker() as port:
         asyncio.run(asyncio.wait_for(go(port), 40))
+
+
+def test_low_and_high_from_ha_become_one_write():
+    """HA publishes temp_low/set and temp_high/set back to back; the thermostat dropped the first of
+    two overlapping writes on real hardware, so they must reach the bus as a single write."""
+    async def go(port):
+        async with stack(mqtt_broker=f"127.0.0.1:{port}", mqtt_topic="li", mqtt_instance_id="li") \
+                as (sim, bus, ctl):
+            pub = asyncio.create_task(Publisher(ctl.cfg, ctl).run())
+            async with aiomqtt.Client("127.0.0.1", port) as c:
+                try:
+                    await wait_for(lambda: "zone/1/temp_high" in ctl.snapshot() and ctl.bus_ok, timeout=8)
+                    await asyncio.sleep(0.5)
+                    await c.publish("li/zone/1/temp_low/set", "66")
+                    await c.publish("li/zone/1/temp_high/set", "79")
+                    await wait_for(lambda: sim.heat[0] == 66 and sim.cool[0] == 79, timeout=3)
+                    zone_writes = [(r, f) for r, f, _ in sim.writes if r == 0x3B03]
+                    assert zone_writes == [(0x3B03, 0x0C)], zone_writes
+                finally:
+                    pub.cancel()
+                    await asyncio.gather(pub, return_exceptions=True)
+
+    with broker() as port:
+        asyncio.run(asyncio.wait_for(go(port), 40))
