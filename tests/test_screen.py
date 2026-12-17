@@ -48,3 +48,10 @@ def test_never_polled_rows_and_ring_handler():
 def test_describe_write():
     pl = bytes([0, 0x3B, 0x03, 0, 0, 0x0C]) + bytes(150 - 3)
     assert "flags=0x0C" in describe_write(R.R_ZONES, pl)
+
+
+def test_floats_always_show_a_decimal():
+    from local_infinitude.screen import _fmt
+    assert [_fmt(x) for x in (14.0, 53.5, 68.81, 191.0, 0.0, 13.8, -5.25)] == \
+        ["14.0", "53.5", "68.81", "191.0", "0.0", "13.8", "-5.25"]
+    assert _fmt(1800) == "1800" and _fmt(None) == "-" and _fmt("heat") == "heat"

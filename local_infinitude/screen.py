@@ -59,7 +59,8 @@ def _fmt(v) -> str:
     if v is None:
         return "-"
     if isinstance(v, float):
-        return f"{v:.2f}".rstrip("0").rstrip(".")
+        t = f"{v:.2f}"                 # 2 decimals, but never fewer than 1: 14.0, 53.5, 68.81
+        return t[:-1] if t.endswith("0") else t
     return str(v)
 
 
