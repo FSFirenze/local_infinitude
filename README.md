@@ -5,9 +5,12 @@ and **Home Assistant** over **MQTT** (Mosquitto). It exposes a normal HA **clima
 the main controls and separate **sensors** for everything else (indoor/outdoor unit data, humidity, hold
 time left, …).
 
-It talks to the bus directly: no web UI, no cloud proxy, no XML state files. The only goal is a
-*reactive* thermostat: setpoint changes are put on the bus ahead of any polling, acknowledged and
-retried, and shown in HA immediately.
+It talks to the bus directly: no web UI, no cloud proxy, no XML state files. The goals of this derivative work are
+
+1. Enabling a fully wired, cloud independent, wi-fi independent connection to enhance reliable communications. Infinitude and InfinitESP are doing similar jobs, however Infinitude doesn't poll the thermostat continuously, does not write to the thermostat using the ABCD bus, rather using the proxy mechanism, and/or not fast enough for what I am looking for. InfinitESP relies on a wi-fi connection and router which can introduce unreliability or unnecessary dependencies in a typical home setup
+
+2. Being a *reactive* thermostat: setpoint changes are put on the bus ahead of any polling, acknowledged and
+retried, and shown in HA with a real world 3-5 sec latency.
 
 > ## Derivative work and thanks
 > **local_infinitude is a derivative work of
@@ -96,6 +99,22 @@ sent), bus counters (rx/tx, timeouts, CRC errors), and the last few log lines.
 It needs a terminal. In Docker, set `tty: true` and `stdin_open: true` in the compose file, then
 `docker attach --sig-proxy=false local_infinitude` (detach with Ctrl-p Ctrl-q). Without a terminal
 the option is ignored with a warning and normal logging continues. The page works with or without MQTT.
+
+## My Hardware
+A tiny PC, running Debian and HomeAssistant in a docker container, the Mosquitto container, the container of this software. the PC communicated to the ABCD bus thru a Waveshare USB to RS485/422 which has Isolated terminals, and based on the  Original FT232RL and SP485EEN chipsets. I am connecting only A, B and C, NOT the D terminal. The connection I am using is a non ideal star configuration, as follows
+
+ODU ----- FURNACE ----- THERMOSTAT
+             |
+             |
+         WAVESHARE
+
+The ODU-FURNACE and FURNACE-THERMOSTAT are traditional thermostat wires, while the FURNACE-WAVESHARE branch is a 10 ft repurposed Cat5e cable (A&B on a twisted pair, C on another pair)
+it works but it would be better to intercept either the ODU-FURNACE or the FURNACE-THERMOSTAT wiring and connect there in a real daisy chain like the below
+
+ODU ----- FURNACE ----- WAVESHARE ----- THERMOSTAT
+   or
+ODU ----- WAVESHARE ----- FURNACE ----- THERMOSTAT
+
 
 ## Why it is fast
 
