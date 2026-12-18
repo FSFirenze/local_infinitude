@@ -126,3 +126,9 @@ tests. `docs/PROTOCOL.md` lists the registers used.
 ## Licence
 
 MIT, see `LICENSE` (copyright: FSFirenze, nebulous, John Lifsey) and `NOTICE`.
+
+## Known issues
+
+On my system, SYSTXCCITC01-B that runs the 4.05 firmware (CESR131626-04.05), 2-stage Furnace 58TN0A090C211320, Variable Speed Outside Unit 24VNA960A00310, no zoning, has been impossible to write the mode "off" on the thermostat, despite many attempts, the thermostat simply rejects the change. A similar challenge was in writing the mode "heat_cool" to the thermostat, which kept being rejected by the Thermostat, however the fix was simply turning on (enabling) the Auto Mode Set Up on the thermostat, under Service (long hold) / Setup / Thermostat 
+
+I am currently having challenges in setting up pre-set modes, but this is not something that I am focusing on right now, as I use HomeAssistant to handle schedules and pre-sets. 
