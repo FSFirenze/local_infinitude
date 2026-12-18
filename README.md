@@ -12,6 +12,10 @@ It talks to the bus directly: no web UI, no cloud proxy, no XML state files. The
 2. Being a *reactive* thermostat: setpoint changes are put on the bus ahead of any polling, acknowledged and
 retried, and shown in HA with a real world 3-5 sec latency.
 
+3. Allowing to move past the 4.05 firmware version of the thermostat, as the proxy mechanism of Infinitude breaks on newer versions
+
+Worth nothing that [anantha](https://github.com/anupcshan/anantha/) reaches similar goals
+
 > ## Derivative work and thanks
 > **local_infinitude is a derivative work of
 > [nebulous/infinitude](https://github.com/nebulous/infinitude) (© 2015 John Lifsey) and
