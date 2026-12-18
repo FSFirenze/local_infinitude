@@ -103,18 +103,24 @@ the option is ignored with a warning and normal logging continues. The page work
 ## My Hardware
 A tiny PC, running Debian and HomeAssistant in a docker container, the Mosquitto container, the container of this software. the PC communicated to the ABCD bus thru a Waveshare USB to RS485/422 which has Isolated terminals, and based on the  Original FT232RL and SP485EEN chipsets. I am connecting only A, B and C, NOT the D terminal. The connection I am using is a non ideal star configuration, as follows
 
+```text
 ODU ----- FURNACE ----- THERMOSTAT
              |
              |
          WAVESHARE
+```
 
 The ODU-FURNACE and FURNACE-THERMOSTAT are traditional thermostat wires, while the FURNACE-WAVESHARE branch is a 10 ft repurposed Cat5e cable (A&B on a twisted pair, C on another pair)
 it works but it would be better to intercept either the ODU-FURNACE or the FURNACE-THERMOSTAT wiring and connect there in a real daisy chain like the below
 
+```text
 ODU ----- FURNACE ----- WAVESHARE ----- THERMOSTAT
+```
    or
-ODU ----- WAVESHARE ----- FURNACE ----- THERMOSTAT
 
+```text
+ODU ----- WAVESHARE ----- FURNACE ----- THERMOSTAT
+```
 
 ## Why it is fast
 
